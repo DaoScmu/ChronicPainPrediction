@@ -100,6 +100,21 @@ fitted inside each fold, so no test information leaks into training. The SHAP
 ranking is likewise computed per fold and summed, so the selected features do
 not depend on a single split. CPU only; no GPU-specific XGBoost setting is used.
 
+### Note on the model comparison
+
+The five classifiers in `painmodel/models.py` are instantiated with library
+defaults, which is what this repository runs. The original experiment additionally
+tuned the multilayer perceptron (`hidden_layer_sizes` from 10 to 110 in steps of
+20) and, to a lesser degree, regularisation for the logistic regression, through
+an inner grid search on every outer fold. Absolute scores therefore differ for
+those two models; random forest, SVM and XGBoost are insensitive to this and
+agree with the published table to within 0.011 AUROC (the remaining gap comes
+from CPU histogram building versus the original `tree_method="gpu_hist"`).
+
+If you need the tuned protocol, wrap the estimator in
+`sklearn.model_selection.GridSearchCV` inside `compare_models`; the outer splits
+are created once and reused, so the comparison stays paired.
+
 ## 8. Data availability and ethics
 
 No patient-level data are distributed with this repository. `painmodel.synthetic`
