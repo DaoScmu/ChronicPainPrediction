@@ -95,3 +95,49 @@ def summarise(fold_table: pd.DataFrame, confidence: float = 0.95) -> pd.DataFram
     summary["ci_low"] = lows
     summary["ci_high"] = highs
     return summary.round(3)
+
+
+def compare_models(X: pd.DataFrame, y: pd.Series, models: dict | None = None,
+                   folds: int = CV_FOLDS, seed: int = SEED) -> pd.DataFrame:
+    """Per-fold metrics for several estimators evaluated on identical splits.
+
+    Returns a long table indexed by ``(fold, model)``; use
+    :func:`summarise_models` to aggregate it. Estimators are cloned per fold so
+    no state leaks between folds.
+    """
+    from sklearn.base import clone
+
+    from .models import build_models
+
+    models = models if models is not None else build_models(seed)
+    splits = list(StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed).split(X, y))
+
+    rows = []
+    for name, estimator in models.items():
+        for fold, (train_idx, test_idx) in enumerate(splits):
+            prep = Preprocessor().fit(X.iloc[train_idx])
+            X_train = prep.transform(X.iloc[train_idx])
+            X_test = prep.transform(X.iloc[test_idx])
+            model = clone(estimator).fit(X_train, y.iloc[train_idx])
+            row = point_metrics(y.iloc[test_idx].to_numpy(), predict_proba(model, X_test))
+            row.update({"fold": fold, "model": name})
+            rows.append(row)
+
+    return pd.DataFrame(rows).set_index(["fold", "model"]).sort_index()
+
+
+def summarise_models(table: pd.DataFrame, confidence: float = 0.95) -> pd.DataFrame:
+    """Aggregate a :func:`compare_models` table to mean and CI per model.
+
+    Returned index is ``(model, metric)``; columns are ``mean``, ``ci_low`` and
+    ``ci_high``.
+    """
+    frames = []
+    for model, block in table.groupby(level="model"):
+        summary = summarise(block.droplevel("model"), confidence)
+        summary.insert(0, "model", model)
+        frames.append(summary)
+
+    combined = pd.concat(frames)
+    combined.index.name = "metric"
+    return combined.set_index("model", append=True).reorder_levels(["model", "metric"]).sort_index()

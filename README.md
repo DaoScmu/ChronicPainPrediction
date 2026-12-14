@@ -16,6 +16,7 @@ data are included and no deployment interface is provided.
 | Classifier | XGBoost, `learning_rate=0.01`, `max_depth=3`, `subsample=0.5`, `gamma=1`, `alpha=1`, `n_estimators=500`, `random_state=42` |
 | Probability calibration | `CalibratedClassifierCV(cv="prefit")`, Platt scaling by default, isotonic optional |
 | Evaluation | 5-fold stratified CV: AUROC, ACC, F1, precision, sensitivity and specificity |
+| Model comparison | LR, RF, MLP, SVM and XGBoost on identical splits (`painmodel/models.py`, `scripts/run_compare.py`) |
 | Interpretation | TreeSHAP values per patient (force plot) |
 
 `CPSPF` is defined as `PCS >= 3 and PITS >= 2 and PRO >= 3`; the rule is
@@ -52,6 +53,7 @@ and is applied identically at training and inference time.
 ```bash
 python scripts/make_synthetic.py --n 600      # writes datas/synth_X.csv, datas/synth_y.csv
 python scripts/run_cv.py                      # 5-fold CV -> out/cv_metrics.csv
+python scripts/run_compare.py                 # LR/RF/NN/SVM/XGB -> out/model_comparison.csv
 python scripts/run_final.py                   # full fit      -> models/model.pkl
 pytest -q                                     # pipeline tests
 ```
@@ -64,7 +66,8 @@ python scripts/run_final.py --x datas/my.csv --y datas/myy.csv --out models/mode
 ```
 
 Artefacts: `out/shap_ranking.csv`, `out/selected_features.txt`,
-`out/cv_metrics.csv`, `models/model.pkl` (model + preprocessor + feature list).
+`out/cv_metrics.csv`, `out/model_comparison.csv`, `models/model.pkl`
+(model + preprocessor + feature list).
 
 ## 5. Layout
 
@@ -74,9 +77,10 @@ painmodel/
   data.py        loading, CPSP phenotype rule, Preprocessor
   features.py    SHAP ranking and top-k selection
   model.py       classifier, calibration, bundle persistence
-  evaluate.py    fold metrics, summary with confidence intervals
+  models.py      LR / RF / MLP / SVM / XGBoost used in the comparison
+  evaluate.py    fold metrics, model comparison, summary with confidence intervals
   synthetic.py   schema-compatible synthetic data generator
-scripts/         run_cv.py, run_final.py, make_synthetic.py
+scripts/         run_cv.py, run_compare.py, run_final.py, make_synthetic.py
 tests/           pipeline tests on synthetic data
 datas/           data directory (contents are not versioned)
 ```
