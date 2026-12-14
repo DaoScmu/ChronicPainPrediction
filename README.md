@@ -1,29 +1,47 @@
 # Chronic Post-Surgical Pain (CPSP) Prediction
 
-Open-source reference implementation of the modelling pipeline: SHAP-based
-feature selection, a calibrated XGBoost classifier, and cross-validated
-evaluation at a fixed specificity operating point.
+Reference implementation of a CPSP modelling pipeline: SHAP-based feature
+selection, hyper-parameter tuning, a calibrated XGBoost classifier, and
+cross-validated evaluation at a fixed specificity operating point.
 
 This repository contains the **training and evaluation** code only. No clinical
-data are included and no deployment interface is provided.
+data are included and no deployment interface is provided. It is written for
+anyone who cannot access the study cohort: point the scripts at your own table
+with the same schema and the whole pipeline runs unchanged. A schema-compatible
+synthetic generator is included so the code can be exercised end to end before
+any real data are available.
 
-## 1. Method
+## 1. What the pipeline does
+
+1. **Load** a feature table and a label table sharing the same patient index;
+   `CPSPF` is used directly when present, otherwise derived from the `PCS`,
+   `PITS` and `PRO` sub-scores (`PCS >= 3 and PITS >= 2 and PRO >= 3`).
+2. **Rank candidate predictors** by SHAP: an XGBoost model is fitted inside each
+   cross-validation fold, `|SHAP|` is summed per variable, and the top-k (20 by
+   default) are kept — so the shortlist does not depend on one split.
+3. **Fit and evaluate** the classifier with 5-fold stratified cross-validation,
+   tuning inside each fold when asked to, then calibrating probabilities.
+4. **Compare five classifiers** — logistic regression, random forest, multilayer
+   perceptron, RBF support vector machine and XGBoost — each rebuilt and tuned
+   per fold on an identical split list, so the comparison is paired.
+5. **Export** a self-contained bundle (classifier + preprocessor + feature list)
+   that reproduces training-time predictions on new patients, plus per-patient
+   SHAP contributions for interpretation.
+
+## 2. Method
 
 | Stage | Implementation |
 |---|---|
 | Candidate predictors | 61 perioperative variables (preoperative, intraoperative, POD1) — `painmodel/columns.txt` |
 | Feature selection | XGBoost fitted inside each CV fold; features ranked by summed \|SHAP\|; top 20 retained (`painmodel/features.py`) |
 | Classifier | XGBoost, `learning_rate=0.01`, `max_depth=3`, `subsample=0.5`, `gamma=1`, `alpha=1`, `n_estimators=500`, `random_state=42` |
+| Hyper-parameter tuning | Inner grid search per outer fold over conventional ranges — `painmodel/config.py::PARAM_GRID`, applied by `painmodel/models.py::make_search` |
 | Probability calibration | `CalibratedClassifierCV(cv="prefit")`, Platt scaling by default, isotonic optional |
 | Evaluation | 5-fold stratified CV: AUROC, ACC, F1, precision, sensitivity and specificity |
 | Model comparison | LR, RF, MLP, SVM and XGBoost on identical splits (`painmodel/models.py`, `scripts/run_compare.py`) |
 | Interpretation | TreeSHAP values per patient (force plot) |
 
-`CPSPF` is defined as `PCS >= 3 and PITS >= 2 and PRO >= 3`; the rule is
-implemented in `painmodel.data.derive_cpspf` and can be applied to the raw
-sub-scores if the label column is absent.
-
-## 2. Installation
+## 3. Installation
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
@@ -34,7 +52,7 @@ pip install -e .                                    # optional, for the painmode
 Python >= 3.10. Verified with numpy 1.26.4, pandas 2.1.4, scipy 1.11.4,
 scikit-learn 1.3.2, xgboost 1.7.6, shap 0.42.1.
 
-## 3. Data contract
+## 4. Data contract
 
 Input files are two CSVs sharing the same index (column `Line`):
 
@@ -46,38 +64,64 @@ Input files are two CSVs sharing the same index (column `Line`):
 Preprocessing is standardisation followed by mean imputation, in that order.
 `StandardScaler` ignores NaN when computing moments, and the imputer is fitted
 on the standardised scale; the order is fixed in `painmodel.data.Preprocessor`
-and is applied identically at training and inference time.
+and is applied identically at training and inference time, so a bundle scored on
+a new patient goes through the same transformation the model was trained on.
 
-## 4. Quick start
+## 5. Quick start
 
 ```bash
 python scripts/make_synthetic.py --n 600      # writes datas/synth_X.csv, datas/synth_y.csv
-python scripts/run_cv.py                      # 5-fold CV -> out/cv_metrics.csv
-python scripts/run_compare.py                 # LR/RF/NN/SVM/XGB -> out/model_comparison.csv
-python scripts/run_final.py                   # full fit      -> models/model.pkl
+python scripts/run_cv.py                      # 5-fold CV        -> out/cv_metrics.csv
+python scripts/run_compare.py                 # five classifiers  -> out/model_comparison.csv
+python scripts/run_final.py                   # full fit          -> models/model.pkl
 pytest -q                                     # pipeline tests
 ```
 
-To use real data, point `--x/--y` at your own files; everything else is unchanged:
+Add `--tune` to `run_cv.py` or `run_final.py` to switch the classifier from the
+configured hyper-parameters to an inner grid search; `run_compare.py` tunes every
+model by default and accepts `--no-tune` to disable it.
+
+To use your own data, point `--x/--y` at your files; everything else is unchanged:
 
 ```bash
-python scripts/run_cv.py --x datas/my.csv --y datas/myy.csv --target CPSPF
-python scripts/run_final.py --x datas/my.csv --y datas/myy.csv --out models/model.pkl
+python scripts/run_cv.py --x datas/my.csv --y datas/myy.csv --target CPSPF --tune
+python scripts/run_final.py --x datas/my.csv --y datas/myy.csv --out models/model.pkl --tune
 ```
 
-Artefacts: `out/shap_ranking.csv`, `out/selected_features.txt`,
-`out/cv_metrics.csv`, `out/model_comparison.csv`, `models/model.pkl`
-(model + preprocessor + feature list).
+## 6. Outputs
 
-## 5. Layout
+| Artefact | Contents |
+|---|---|
+| `out/shap_ranking.csv` | One row per candidate predictor, single column `importance` (summed \|SHAP\| over folds), sorted descending |
+| `out/selected_features.txt` | The retained feature names in rank order, one per line; feed back with `--features-file` |
+| `out/cv_metrics.csv` | One row per fold, columns `AUROC`, `ACC`, `F1`, `Precision`, `Sensitivity`, `Specificity` |
+| `out/model_comparison.csv` | Same metric columns, indexed by `(fold, model)` — one block per classifier on the shared splits |
+| `out/best_params.csv` | One row per `(fold, model)` giving the hyper-parameters the inner search selected |
+| `models/model.pkl` | Bundle with `model` (calibrated classifier), `preprocessor` and `features`; reopen with `painmodel.model.load_bundle` |
+
+Metric scripts also print the mean and 95% confidence interval across folds to
+stdout, using a t distribution over the per-fold values.
+
+To score new patients, rebuild the transformation from the bundle and call the
+same prediction helper used during evaluation:
+
+```python
+from painmodel.model import load_bundle, predict_proba
+
+bundle = load_bundle("models/model.pkl")
+X_new = my_frame[bundle["features"]]
+prob = predict_proba(bundle["model"], bundle["preprocessor"].transform(X_new))
+```
+
+## 7. Layout
 
 ```
 painmodel/
-  config.py      constants, surgery coding, XGBoost hyper-parameters
+  config.py      constants, surgery coding, XGBoost hyper-parameters, PARAM_GRID
   data.py        loading, CPSP phenotype rule, Preprocessor
   features.py    SHAP ranking and top-k selection
   model.py       classifier, calibration, bundle persistence
-  models.py      LR / RF / MLP / SVM / XGBoost used in the comparison
+  models.py      LR / RF / MLP / SVM / XGBoost and the tuning wrapper
   evaluate.py    fold metrics, model comparison, summary with confidence intervals
   synthetic.py   schema-compatible synthetic data generator
 scripts/         run_cv.py, run_compare.py, run_final.py, make_synthetic.py
@@ -85,37 +129,23 @@ tests/           pipeline tests on synthetic data
 datas/           data directory (contents are not versioned)
 ```
 
-## 6. Reporting convention
+## 8. Reporting convention
 
 Sensitivity and specificity are reported at a **fixed specificity of 95%**: on
 the ROC curve, the point whose false-positive rate is closest to 0.05 is used,
 rather than a probability cut-off of 0.5. Values are therefore not comparable to
 threshold-free summaries, and `painmodel.evaluate.point_metrics` is the single
-implementation used everywhere.
+implementation used everywhere — including the comparison across classifiers.
 
-## 7. Reproducibility
+## 9. Reproducibility
 
-`random_state=42` throughout; the CV split, preprocessing and calibration are
-fitted inside each fold, so no test information leaks into training. The SHAP
-ranking is likewise computed per fold and summed, so the selected features do
-not depend on a single split. CPU only; no GPU-specific XGBoost setting is used.
+`random_state=42` throughout. The CV split, the preprocessing, the grid search
+and the calibration are all fitted inside each fold, so no test information
+reaches training or model selection, and the SHAP ranking is computed per fold
+and summed so the shortlist is not tied to a single split. CPU only: XGBoost
+builds histograms on the CPU, so the results do not depend on GPU availability.
 
-### Note on the model comparison
-
-The five classifiers in `painmodel/models.py` are instantiated with library
-defaults, which is what this repository runs. The original experiment additionally
-tuned the multilayer perceptron (`hidden_layer_sizes` from 10 to 110 in steps of
-20) and, to a lesser degree, regularisation for the logistic regression, through
-an inner grid search on every outer fold. Absolute scores therefore differ for
-those two models; random forest, SVM and XGBoost are insensitive to this and
-agree with the published table to within 0.011 AUROC (the remaining gap comes
-from CPU histogram building versus the original `tree_method="gpu_hist"`).
-
-If you need the tuned protocol, wrap the estimator in
-`sklearn.model_selection.GridSearchCV` inside `compare_models`; the outer splits
-are created once and reused, so the comparison stays paired.
-
-## 8. Data availability and ethics
+## 10. Data availability and ethics
 
 No patient-level data are distributed with this repository. `painmodel.synthetic`
 generates data with the same schema, missingness pattern and prevalence purely so
@@ -123,7 +153,11 @@ that the pipeline can be executed end to end; it carries no clinical information
 and must not be used for inference. Access to the study cohort requires ethics
 approval and a data-use agreement.
 
-## 9. Licence and citation
+Reported performance from a single-centre cohort does not transfer to another
+hospital without external validation, and the outputs here describe how a model
+is built and evaluated — not how it should be used at the bedside.
+
+## 11. Licence and citation
 
 Released under the **MIT Licence** (see `LICENSE`): academic and commercial reuse
 is permitted with attribution, and the software is provided without warranty of

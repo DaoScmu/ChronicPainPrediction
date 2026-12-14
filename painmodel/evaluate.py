@@ -46,8 +46,14 @@ def point_metrics(y_true, prob, specificity_target: float = SPECIFICITY_TARGET) 
 
 
 def cross_validate(X: pd.DataFrame, y: pd.Series, folds: int = CV_FOLDS, seed: int = SEED,
-                   calibrate: bool = True, method: str = "sigmoid", **overrides) -> pd.DataFrame:
-    """Fold-by-fold metrics; preprocessing and calibration are fitted inside each fold."""
+                   calibrate: bool = True, method: str = "sigmoid",
+                   param_grid: dict | None = None, **overrides) -> pd.DataFrame:
+    """Fold-by-fold metrics; preprocessing, tuning and calibration stay inside each fold.
+
+    With ``param_grid`` set (``{"XGB": {...}}``) the classifier is tuned by an
+    inner cross-validation on the training part of the fold before calibration,
+    so the test fold is never seen by the search.
+    """
     rows = []
     splitter = StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed)
 
@@ -56,11 +62,19 @@ def cross_validate(X: pd.DataFrame, y: pd.Series, folds: int = CV_FOLDS, seed: i
         X_train, X_test = prep.transform(X.iloc[train_idx]), prep.transform(X.iloc[test_idx])
         y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
 
+        tuned = None
+        if param_grid:
+            from .model import build_classifier
+            from .models import make_search
+
+            search = make_search(build_classifier(**overrides), "XGB", param_grid, folds, seed)
+            tuned = search.fit(X_train, y_train).best_estimator_
+
         if calibrate:
-            model = fit_calibrated(X_train, y_train, method=method, **overrides)
+            model = fit_calibrated(X_train, y_train, method=method, estimator=tuned, **overrides)
         else:
             from .model import build_classifier
-            model = build_classifier(**overrides)
+            model = tuned if tuned is not None else build_classifier(**overrides)
             model.fit(X_train, y_train)
 
         row = point_metrics(y_test.to_numpy(), predict_proba(model, X_test))
@@ -98,32 +112,47 @@ def summarise(fold_table: pd.DataFrame, confidence: float = 0.95) -> pd.DataFram
 
 
 def compare_models(X: pd.DataFrame, y: pd.Series, models: dict | None = None,
-                   folds: int = CV_FOLDS, seed: int = SEED) -> pd.DataFrame:
+                   folds: int = CV_FOLDS, seed: int = SEED,
+                   param_grid: dict | None = None) -> pd.DataFrame:
     """Per-fold metrics for several estimators evaluated on identical splits.
 
+    Every estimator is rebuilt per fold and, when a search space is configured
+    for its name, tuned by an inner cross-validation on that fold's training part
+    only. The outer split list is created once and reused, so all models are
+    compared on exactly the same patients.
+
     Returns a long table indexed by ``(fold, model)``; use
-    :func:`summarise_models` to aggregate it. Estimators are cloned per fold so
-    no state leaks between folds.
+    :func:`summarise_models` to aggregate it. The winning hyper-parameters per
+    fold are attached as ``table.attrs["best_params"]``. Pass ``param_grid={}``
+    to fit factory settings without tuning.
     """
     from sklearn.base import clone
 
-    from .models import build_models
+    from .models import build_models, make_search
 
     models = models if models is not None else build_models(seed)
     splits = list(StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed).split(X, y))
 
-    rows = []
+    rows, best = [], {}
     for name, estimator in models.items():
         for fold, (train_idx, test_idx) in enumerate(splits):
             prep = Preprocessor().fit(X.iloc[train_idx])
             X_train = prep.transform(X.iloc[train_idx])
             X_test = prep.transform(X.iloc[test_idx])
-            model = clone(estimator).fit(X_train, y.iloc[train_idx])
+            y_train = y.iloc[train_idx]
+
+            model = make_search(clone(estimator), name, param_grid, folds, seed)
+            model.fit(X_train, y_train)
+            if hasattr(model, "best_params_"):
+                best[(fold, name)] = model.best_params_
+
             row = point_metrics(y.iloc[test_idx].to_numpy(), predict_proba(model, X_test))
             row.update({"fold": fold, "model": name})
             rows.append(row)
 
-    return pd.DataFrame(rows).set_index(["fold", "model"]).sort_index()
+    table = pd.DataFrame(rows).set_index(["fold", "model"]).sort_index()
+    table.attrs["best_params"] = best
+    return table
 
 
 def summarise_models(table: pd.DataFrame, confidence: float = 0.95) -> pd.DataFrame:

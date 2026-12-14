@@ -91,6 +91,30 @@ def test_model_zoo_returns_the_five_compared_estimators():
     assert models["XGB"].get_params()["n_estimators"] == 500
 
 
+def test_make_search_wraps_only_configured_models():
+    from sklearn.model_selection import GridSearchCV
+
+    from painmodel.models import build_models, make_search
+
+    estimator = build_models()["LR"]
+    assert make_search(estimator, "LR", param_grid={}) is estimator
+    assert isinstance(make_search(estimator, "LR"), GridSearchCV)
+
+
+def test_compare_models_tunes_inside_each_fold(data):
+    from painmodel.models import build_models
+
+    X, y = data
+    features, _ = select_top_features(X, y, k=6, folds=3)
+    subset = {"LR": build_models()["LR"]}
+    grid = {"LR": {"C": [0.01, 1.0]}}
+
+    table = compare_models(X[features], y, models=subset, folds=3, param_grid=grid)
+    best = table.attrs["best_params"]
+    assert set(best) == {(fold, "LR") for fold in range(3)}
+    assert all(params["C"] in {0.01, 1.0} for params in best.values())
+
+
 def test_compare_models_uses_identical_splits(data):
     from painmodel.models import build_models
 
@@ -98,7 +122,7 @@ def test_compare_models_uses_identical_splits(data):
     features, _ = select_top_features(X, y, k=6, folds=3)
     subset = {name: est for name, est in build_models().items() if name in {"LR", "XGB"}}
 
-    table = compare_models(X[features], y, models=subset, folds=3)
+    table = compare_models(X[features], y, models=subset, folds=3, param_grid={})
     assert table.index.names == ["fold", "model"]
     assert set(table.index.get_level_values("model")) == {"LR", "XGB"}
     assert METRICS.issubset(table.columns)

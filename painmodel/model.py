@@ -16,13 +16,15 @@ def build_classifier(**overrides) -> XGBClassifier:
     return XGBClassifier(**{**XGB_PARAMS, **overrides})
 
 
-def fit_calibrated(X, y, method: str = "sigmoid", **overrides):
+def fit_calibrated(X, y, method: str = "sigmoid", estimator=None, **overrides):
     """Fit the classifier on all data, then fit a prefit calibrator on the same data.
 
     ``method='sigmoid'`` applies Platt scaling; ``method='isotonic'`` applies
-    isotonic regression. Both leave the ranking of predictions unchanged.
+    isotonic regression. Both leave the ranking of predictions unchanged. Pass
+    ``estimator`` to calibrate an already-configured (e.g. tuned) classifier
+    instead of building one from ``XGB_PARAMS``.
     """
-    base = build_classifier(**overrides)
+    base = estimator if estimator is not None else build_classifier(**overrides)
     base.fit(X, y)
     calibrator = CalibratedClassifierCV(base, cv="prefit", method=method)
     calibrator.fit(X, y)

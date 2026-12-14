@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from painmodel.config import TOP_K  # noqa: E402
+from painmodel.config import PARAM_GRID, TOP_K  # noqa: E402
 from painmodel.data import Preprocessor, get_target, load_frames  # noqa: E402
 from painmodel.features import select_top_features  # noqa: E402
 from painmodel.model import fit_calibrated, predict_proba, save_bundle  # noqa: E402
@@ -27,6 +27,8 @@ def parse_args():
     parser.add_argument("--top-k", type=int, default=TOP_K, help="0 keeps all features")
     parser.add_argument("--features-file", default="", help="reuse a saved feature list")
     parser.add_argument("--method", default="sigmoid", choices=["sigmoid", "isotonic"])
+    parser.add_argument("--tune", action="store_true",
+                        help="grid-search the classifier before calibration (see PARAM_GRID)")
     parser.add_argument("--out", default="models/model.pkl")
     return parser.parse_args()
 
@@ -48,7 +50,18 @@ def main():
     X_sel = X[features]
     prep = Preprocessor().fit(X_sel)
     X_prep = prep.transform(X_sel)
-    model = fit_calibrated(X_prep, y, method=args.method)
+
+    estimator = None
+    if args.tune:
+        from painmodel.model import build_classifier
+        from painmodel.models import make_search
+
+        estimator = make_search(build_classifier(), "XGB", PARAM_GRID).fit(X_prep, y).best_estimator_
+        print(f"tuned          : {estimator.get_params()['n_estimators']} trees, "
+              f"depth {estimator.get_params()['max_depth']}, "
+              f"lr {estimator.get_params()['learning_rate']}")
+
+    model = fit_calibrated(X_prep, y, method=args.method, estimator=estimator)
 
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     save_bundle(args.out, model, prep, features)

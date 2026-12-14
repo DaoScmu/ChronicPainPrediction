@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pandas as pd  # noqa: E402
 
-from painmodel.config import CV_FOLDS, TOP_K  # noqa: E402
+from painmodel.config import CV_FOLDS, PARAM_GRID, TOP_K  # noqa: E402
 from painmodel.data import get_target, load_frames  # noqa: E402
 from painmodel.evaluate import cross_validate, summarise  # noqa: E402
 from painmodel.features import select_top_features  # noqa: E402
@@ -29,6 +29,8 @@ def parse_args():
     parser.add_argument("--top-k", type=int, default=TOP_K, help="0 keeps all features")
     parser.add_argument("--folds", type=int, default=CV_FOLDS)
     parser.add_argument("--method", default="sigmoid", choices=["sigmoid", "isotonic"])
+    parser.add_argument("--tune", action="store_true",
+                        help="grid-search the classifier inside every fold (see PARAM_GRID)")
     parser.add_argument("--out", default="out/cv_metrics.csv")
     return parser.parse_args()
 
@@ -46,7 +48,8 @@ def main():
         ranking.round(3).to_csv("out/shap_ranking.csv", header=["importance"])
         print(f"selected {len(features)} features -> out/selected_features.txt")
 
-    table = cross_validate(X, y, folds=args.folds, method=args.method)
+    table = cross_validate(X, y, folds=args.folds, method=args.method,
+                           param_grid=PARAM_GRID if args.tune else None)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     table.round(4).to_csv(args.out)
     print("\nper-fold metrics")

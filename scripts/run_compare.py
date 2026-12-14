@@ -29,6 +29,8 @@ def parse_args():
     parser.add_argument("--target", default="CPSPF")
     parser.add_argument("--top-k", type=int, default=TOP_K, help="0 keeps all features")
     parser.add_argument("--folds", type=int, default=CV_FOLDS)
+    parser.add_argument("--no-tune", action="store_true",
+                        help="skip the inner grid search and use factory settings")
     parser.add_argument("--out", default="out/model_comparison.csv")
     return parser.parse_args()
 
@@ -45,9 +47,18 @@ def main():
         Path("out/selected_features.txt").write_text("\n".join(features))
         print(f"features: {len(features)}")
 
-    table = compare_models(X, y, folds=args.folds)
+    table = compare_models(X, y, folds=args.folds,
+                           param_grid={} if args.no_tune else None)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     table.round(4).to_csv(args.out)
+
+    best = table.attrs.get("best_params") or {}
+    if best:
+        params = pd.DataFrame(
+            [{"fold": fold, "model": model, **values} for (fold, model), values in best.items()]
+        )
+        params.to_csv(Path(args.out).with_name("best_params.csv"), index=False)
+        print(f"\ntuned per fold: {len(params)} fits -> best_params.csv")
 
     summary = summarise_models(table)
     print("\nAUROC (mean, 95% CI) per model")
