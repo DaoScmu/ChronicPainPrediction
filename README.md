@@ -16,11 +16,14 @@ any real data are available.
 1. **Load** a feature table and a label table sharing the same patient index;
    `CPSPF` is used directly when present, otherwise derived from the `PCS`,
    `PITS` and `PRO` sub-scores (`PCS >= 3 and PITS >= 2 and PRO >= 3`).
-2. **Rank candidate predictors** by SHAP: an XGBoost model is fitted inside each
-   cross-validation fold, `|SHAP|` is summed per variable, and the top-k (20 by
-   default) are kept — so the shortlist does not depend on one split.
-3. **Fit and evaluate** the classifier with 5-fold stratified cross-validation,
-   tuning inside each fold when asked to, then calibrating probabilities.
+2. **Rank candidate predictors by SHAP** — one pass, not per fold. An XGBoost
+   model is fitted on each fold's training part, `|SHAP|` is summed per variable
+   over those rows and accumulated across the five folds into a single ranking;
+   the top-k (20 by default) are taken **once** and stay fixed for everything
+   downstream, so the shortlist does not depend on a single split.
+3. **Fit and evaluate** the classifier on that fixed shortlist with 5-fold
+   stratified cross-validation, tuning inside each fold when asked to, then
+   calibrating probabilities.
 4. **Compare five classifiers** — logistic regression, random forest, multilayer
    perceptron, RBF support vector machine and XGBoost — each rebuilt and tuned
    per fold on an identical split list, so the comparison is paired.
@@ -33,7 +36,7 @@ any real data are available.
 | Stage | Implementation |
 |---|---|
 | Candidate predictors | 61 perioperative variables (preoperative, intraoperative, POD1) — `painmodel/columns.txt` |
-| Feature selection | XGBoost fitted inside each CV fold; features ranked by summed \|SHAP\|; top 20 retained (`painmodel/features.py`) |
+| Feature selection | XGBoost fitted on each fold's training part; \|SHAP\| summed per variable and accumulated across folds into one ranking; top 20 taken once (`painmodel/features.py`) |
 | Classifier | XGBoost, `learning_rate=0.01`, `max_depth=3`, `subsample=0.5`, `gamma=1`, `alpha=1`, `n_estimators=500`, `random_state=42` |
 | Hyper-parameter tuning | Inner grid search per outer fold over conventional ranges — `painmodel/config.py::PARAM_GRID`, applied by `painmodel/models.py::make_search` |
 | Probability calibration | `CalibratedClassifierCV(cv="prefit")`, Platt scaling by default, isotonic optional |
@@ -141,9 +144,10 @@ implementation used everywhere — including the comparison across classifiers.
 
 `random_state=42` throughout. The CV split, the preprocessing, the grid search
 and the calibration are all fitted inside each fold, so no test information
-reaches training or model selection, and the SHAP ranking is computed per fold
-and summed so the shortlist is not tied to a single split. CPU only: XGBoost
-builds histograms on the CPU, so the results do not depend on GPU availability.
+reaches training or model selection. The SHAP ranking is produced once, by
+accumulating `|SHAP|` over the five fold models, so the shortlist is not tied to
+a single split. CPU only: XGBoost builds histograms on the CPU, so the results do
+not depend on GPU availability.
 
 ## 10. Data availability and ethics
 
