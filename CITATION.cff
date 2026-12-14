@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata below."
+title: "CPSP Prediction: SHAP-based Feature Selection with a Calibrated XGBoost Model"
+abstract: >-
+  Reference implementation of a chronic post-surgical pain (CPSP) prediction
+  pipeline: perioperative candidate variables, SHAP-based feature selection,
+  probability calibration, and five-fold cross-validated evaluation at a fixed
+  specificity operating point. No clinical data are distributed with the code.
+type: software
+version: 1.0.0
+date-released: 2026-12-14
+license: MIT
+keywords:
+  - chronic post-surgical pain
+  - CPSP
+  - XGBoost
+  - SHAP
+  - probability calibration
+  - clinical prediction model
+authors:
+  - name: "Dao"

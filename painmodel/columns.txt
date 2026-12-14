@@ -1,0 +1,61 @@
+sex
+age
+BMI
+ASA
+preNRS
+preLoctn
+baME
+Reason Opioid
+Alcohol
+Smoker
+Substance
+Cancer
+Hypertension
+Coro1ry
+Livercirr
+Giulcer
+Bowel
+Asthma
+Sleepapnoe
+COPD
+Fibromyalgia
+Corticosteroid
+Multitrauma
+Othrsurgery
+Renal
+Diabetes
+Affective
+Schizo
+Min
+SurgeryType
+ioMEAcuteDose
+ioMEProph
+ioRmfntnlDose
+rrME
+wME
+prophNOPAAnzahl
+rrNOPAzahl
+wNOPAzahl
+ioRaType
+rrRaType
+wRaType
+oMaxpain
+oMinpain
+%time
+Intrf rInbed
+Breath-cough
+Intrf sleep
+left bed
+Intrfr Outbed
+Anxious
+Helpless
+Relief
+desire more Treat
+oTrtInfo
+oSatisf
+oSatisfjn
+oAlwpart
+Dizziness
+Drowsiness
+Itch
+Nausea

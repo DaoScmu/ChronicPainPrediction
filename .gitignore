@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.env
+
+# Data and model artefacts are never committed
+*.csv
+*.pkl
+*.pdf
+out/
+models/
+datas/synth_*
+
+.ipynb_checkpoints/
+.DS_Store
+.idea/
+.vscode/
