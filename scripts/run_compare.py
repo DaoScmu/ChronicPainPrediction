@@ -1,5 +1,8 @@
 """Head-to-head comparison of the five classifiers.
 
+By default the comparison runs on all candidate predictors, before any SHAP
+shortlist exists; pass ``--top-k`` to compare on the shortlist instead.
+
 Example
 -------
     python scripts/run_compare.py --x datas/synth_X.csv --y datas/synth_y.csv
@@ -16,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pandas as pd  # noqa: E402
 
-from painmodel.config import CV_FOLDS, TOP_K  # noqa: E402
+from painmodel.config import CV_FOLDS  # noqa: E402
 from painmodel.data import get_target, load_frames  # noqa: E402
 from painmodel.evaluate import compare_models, summarise_models  # noqa: E402
 from painmodel.features import select_top_features  # noqa: E402
@@ -27,7 +30,8 @@ def parse_args():
     parser.add_argument("--x", default="datas/synth_X.csv", help="feature table (csv)")
     parser.add_argument("--y", default="datas/synth_y.csv", help="label table (csv)")
     parser.add_argument("--target", default="CPSPF")
-    parser.add_argument("--top-k", type=int, default=TOP_K, help="0 keeps all features")
+    parser.add_argument("--top-k", type=int, default=0,
+                        help="compare on the top-k SHAP-ranked features; 0 = all candidates")
     parser.add_argument("--folds", type=int, default=CV_FOLDS)
     parser.add_argument("--no-tune", action="store_true",
                         help="skip the inner grid search and use factory settings")

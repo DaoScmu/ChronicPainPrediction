@@ -18,22 +18,20 @@ any real data are available.
 1. **Load** a feature table and a label table sharing the same patient index;
    `CPSPF` is used directly when present, otherwise derived from the `PCS`,
    `PITS` and `PRO` sub-scores (`PCS >= 3 and PITS >= 2 and PRO >= 3`).
-2. **Fit a reference model on the full candidate set** — one XGBoost per
-   cross-validation fold, fitted on that fold's training part over all 61
-   perioperative variables. This model exists to produce SHAP values; it is not
-   the model that gets exported.
-3. **Rank the candidates by SHAP** — TreeSHAP values from the reference models
-   are reduced to `|SHAP|` summed per variable and accumulated across the five
-   folds into a single ranking; the top-k (20 by default) are taken **once** and
-   stay fixed for everything downstream, so the shortlist does not depend on a
-   single split.
+2. **Compare the five classifiers on all candidate predictors** — logistic
+   regression, random forest, multilayer perceptron, RBF support vector machine
+   and XGBoost, each rebuilt and tuned per fold on an identical split list over
+   all 61 variables. This baseline comparison happens before any shortlist exists.
+3. **Rank the candidates by SHAP** — a reference XGBoost is fitted per fold on
+   all 61 variables (that fold's training part only); TreeSHAP values are reduced
+   to `|SHAP|` summed per variable and accumulated across the five folds into a
+   single ranking, and the top-k (20 by default) are taken **once** and stay
+   fixed for everything downstream, so the shortlist does not depend on a single
+   split.
 4. **Fit and evaluate the classifier on that shortlist** — 5-fold stratified
-   cross-validation, tuning inside each fold when asked to, then calibrating
-   probabilities.
-5. **Compare five classifiers** — logistic regression, random forest, multilayer
-   perceptron, RBF support vector machine and XGBoost — each rebuilt and tuned
-   per fold on an identical split list, so the comparison is paired.
-6. **Export** a self-contained bundle (classifier + preprocessor + feature list)
+   cross-validation over the retained variables, tuning inside each fold when
+   asked to, then calibrating probabilities.
+5. **Export** a self-contained bundle (classifier + preprocessor + feature list)
    from the full-data fit, so a later evaluation or scoring run applies the exact
    transformation and feature order used in training.
 
@@ -47,7 +45,7 @@ any real data are available.
 | Hyper-parameter tuning | Inner grid search per outer fold over conventional ranges — `painmodel/config.py::PARAM_GRID`, applied by `painmodel/models.py::make_search` |
 | Probability calibration | `CalibratedClassifierCV(cv="prefit")`, Platt scaling by default, isotonic optional |
 | Evaluation | 5-fold stratified CV: AUROC, ACC, F1, precision, sensitivity and specificity |
-| Model comparison | LR, RF, MLP, SVM and XGBoost on identical splits (`painmodel/models.py`, `scripts/run_compare.py`) |
+| Model comparison | LR, RF, MLP, SVM and XGBoost on identical splits over all candidate predictors (`painmodel/models.py`, `scripts/run_compare.py`) |
 
 ## 3. Installation
 
@@ -79,15 +77,16 @@ a new patient goes through the same transformation the model was trained on.
 
 ```bash
 python scripts/make_synthetic.py --n 600      # writes datas/synth_X.csv, datas/synth_y.csv
-python scripts/run_cv.py                      # 5-fold CV        -> out/cv_metrics.csv
 python scripts/run_compare.py                 # five classifiers  -> out/model_comparison.csv
+python scripts/run_cv.py                      # shortlist + CV    -> out/cv_metrics.csv
 python scripts/run_final.py                   # full fit          -> models/model.pkl
 pytest -q                                     # pipeline tests
 ```
 
 Add `--tune` to `run_cv.py` or `run_final.py` to switch the classifier from the
 configured hyper-parameters to an inner grid search; `run_compare.py` tunes every
-model by default and accepts `--no-tune` to disable it.
+model by default and accepts `--no-tune` to disable it. It compares on all
+candidate predictors; pass `--top-k 20` to compare on the SHAP shortlist instead.
 
 To use your own data, point `--x/--y` at your files; everything else is unchanged:
 
@@ -103,7 +102,7 @@ python scripts/run_final.py --x datas/my.csv --y datas/myy.csv --out models/mode
 | `out/shap_ranking.csv` | One row per candidate predictor, single column `importance` (summed \|SHAP\| over folds), sorted descending |
 | `out/selected_features.txt` | The retained feature names in rank order, one per line; feed back with `--features-file` |
 | `out/cv_metrics.csv` | One row per fold, columns `AUROC`, `ACC`, `F1`, `Precision`, `Sensitivity`, `Specificity` |
-| `out/model_comparison.csv` | Same metric columns, indexed by `(fold, model)` — one block per classifier on the shared splits |
+| `out/model_comparison.csv` | Same metric columns, indexed by `(fold, model)` — one block per classifier on the shared splits, over all candidate predictors unless `--top-k` is given |
 | `out/best_params.csv` | One row per `(fold, model)` giving the hyper-parameters the inner search selected |
 | `models/model.pkl` | Bundle with `model` (calibrated classifier), `preprocessor` and `features`; reopen with `painmodel.model.load_bundle` |
 

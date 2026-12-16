@@ -16,17 +16,16 @@
 1. **加载** —— 特征表与标签表共用同一病人索引；若含 `CPSPF` 直接使用，否则
    由 `PCS`、`PITS`、`PRO` 三个子评分按 `PCS >= 3 and PITS >= 2 and PRO >= 3`
    派生。
-2. **在全部候选变量上拟合参考模型** —— 每个交叉验证折各拟合一个 XGBoost，
-   训练部分使用全部 61 个围术期变量。该模型只用于产生 SHAP 值，不是最终
-   导出的模型。
-3. **按 SHAP 给候选变量排序** —— 把参考模型的 TreeSHAP 值按变量求和取
-   `|SHAP|`，跨五折累加成一份排名；top-k（默认 20）**只取一次**，此后所有
-   环节固定使用，因此候选表不依赖某一次数据划分。
-4. **在筛出的变量上拟合并评估分类器** —— 5 折分层交叉验证；可按需在每折
-   内部做网格搜索，随后做概率校准。
-5. **五个分类器横向对比** —— 逻辑回归、随机森林、多层感知机、RBF 支持向量
-   机与 XGBoost，在同一份切分列表上逐折重建并调参，保证对比是配对的。
-6. **导出** —— 用全量数据拟合，导出包含分类器、预处理器与特征列表的自包含
+2. **在全部候选变量上做五个分类器的对比** —— 逻辑回归、随机森林、多层感知机、
+   RBF 支持向量机与 XGBoost，在同一份切分列表上逐折重建并调参，输入为全部
+   61 个变量。这次基线对比发生在任何候选表存在之前。
+3. **按 SHAP 给候选变量排序** —— 每个交叉验证折在全部 61 个变量（仅该折训练
+   部分）上拟合一个参考 XGBoost；TreeSHAP 值按变量求和取 `|SHAP|`，跨五折
+   累加成一份排名；top-k（默认 20）**只取一次**，此后所有环节固定使用，因此
+   候选表不依赖某一次数据划分。
+4. **在筛出的变量上拟合并评估分类器** —— 在保留变量上做 5 折分层交叉验证，
+   可按需在每折内部做网格搜索，随后做概率校准。
+5. **导出** —— 用全量数据拟合，导出包含分类器、预处理器与特征列表的自包含
    bundle；后续评估或打分时套用的变换与特征顺序与训练时完全一致。
 
 ## 2. 方法
@@ -39,7 +38,7 @@
 | 超参数调优 | 外层每折内部做网格搜索，范围为常规候选值 —— `painmodel/config.py::PARAM_GRID`，由 `painmodel/models.py::make_search` 施加 |
 | 概率校准 | `CalibratedClassifierCV(cv="prefit")`，默认 Platt 缩放，可选保序回归 |
 | 评估 | 5 折分层交叉验证：AUROC、ACC、F1、精确率、灵敏度、特异度 |
-| 模型对比 | LR、RF、MLP、SVM、XGBoost，同一套切分（`painmodel/models.py`、`scripts/run_compare.py`） |
+| 模型对比 | LR、RF、MLP、SVM、XGBoost，在全部候选变量上用同一套切分（`painmodel/models.py`、`scripts/run_compare.py`） |
 
 ## 3. 安装
 
@@ -70,14 +69,15 @@ NaN，填充器则在标准化后的尺度上拟合；顺序固定在
 
 ```bash
 python scripts/make_synthetic.py --n 600      # writes datas/synth_X.csv, datas/synth_y.csv
-python scripts/run_cv.py                      # 5-fold CV        -> out/cv_metrics.csv
 python scripts/run_compare.py                 # five classifiers  -> out/model_comparison.csv
+python scripts/run_cv.py                      # shortlist + CV    -> out/cv_metrics.csv
 python scripts/run_final.py                   # full fit          -> models/model.pkl
 pytest -q                                     # pipeline tests
 ```
 
 给 `run_cv.py` 或 `run_final.py` 加 `--tune`，分类器就从配置里的固定超参数切换
 为内层网格搜索；`run_compare.py` 默认对每个模型调参，可用 `--no-tune` 关闭。
+它默认在全部候选变量上对比；加 `--top-k 20` 则改用 SHAP 候选表。
 
 使用自己的数据时，把 `--x/--y` 指向你的文件，其余不变：
 
@@ -93,7 +93,7 @@ python scripts/run_final.py --x datas/my.csv --y datas/myy.csv --out models/mode
 | `out/shap_ranking.csv` | 每个候选预测变量一行，单列 `importance`（跨折累加的 \|SHAP\|），降序排列 |
 | `out/selected_features.txt` | 入选变量名，按排名顺序每行一个；可用 `--features-file` 传回 |
 | `out/cv_metrics.csv` | 每折一行，列为 `AUROC`、`ACC`、`F1`、`Precision`、`Sensitivity`、`Specificity` |
-| `out/model_comparison.csv` | 同样的指标列，索引为 `(fold, model)`——各分类器在共享切分上各占一块 |
+| `out/model_comparison.csv` | 同样的指标列，索引为 `(fold, model)`——各分类器在共享切分上各占一块；默认用全部候选变量，给出 `--top-k` 时用 SHAP 候选表 |
 | `out/best_params.csv` | 每 `(fold, model)` 一行，给出内层搜索选中的超参数 |
 | `models/model.pkl` | bundle：`model`（校准后的分类器）、`preprocessor`、`features`；用 `painmodel.model.load_bundle` 读回 |
 
