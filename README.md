@@ -28,8 +28,8 @@ any real data are available.
    perceptron, RBF support vector machine and XGBoost — each rebuilt and tuned
    per fold on an identical split list, so the comparison is paired.
 5. **Export** a self-contained bundle (classifier + preprocessor + feature list)
-   that reproduces training-time predictions on new patients, plus per-patient
-   SHAP contributions for interpretation.
+   from the full-data fit, so a later evaluation or scoring run applies the exact
+   transformation and feature order used in training.
 
 ## 2. Method
 
@@ -42,7 +42,6 @@ any real data are available.
 | Probability calibration | `CalibratedClassifierCV(cv="prefit")`, Platt scaling by default, isotonic optional |
 | Evaluation | 5-fold stratified CV: AUROC, ACC, F1, precision, sensitivity and specificity |
 | Model comparison | LR, RF, MLP, SVM and XGBoost on identical splits (`painmodel/models.py`, `scripts/run_compare.py`) |
-| Interpretation | TreeSHAP values per patient (force plot) |
 
 ## 3. Installation
 
