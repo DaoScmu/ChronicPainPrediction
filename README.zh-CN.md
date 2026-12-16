@@ -34,11 +34,11 @@
 |---|---|
 | 候选预测变量 | 61 个围术期变量（术前、术中、术后第 1 天）—— `painmodel/columns.txt` |
 | 特征筛选 | 每折在全部 61 个候选变量上拟合参考 XGBoost；按变量累加 \|SHAP\| 并跨折汇总成一份排名；top 20 只取一次（`painmodel/features.py`） |
-| 分类器 | XGBoost，`learning_rate=0.01`、`max_depth=3`、`subsample=0.5`、`gamma=1`、`alpha=1`、`n_estimators=500`、`random_state=42` |
+| 模型对比 | LR、RF、MLP、SVM、XGBoost，在全部候选变量上用同一套切分（`painmodel/models.py`、`scripts/run_compare.py`） |
+| 分类器（候选变量子集上） | XGBoost，`learning_rate=0.01`、`max_depth=3`、`subsample=0.5`、`gamma=1`、`alpha=1`、`n_estimators=500`、`random_state=42` |
 | 超参数调优 | 外层每折内部做网格搜索，范围为常规候选值 —— `painmodel/config.py::PARAM_GRID`，由 `painmodel/models.py::make_search` 施加 |
 | 概率校准 | `CalibratedClassifierCV(cv="prefit")`，默认 Platt 缩放，可选保序回归 |
 | 评估 | 5 折分层交叉验证：AUROC、ACC、F1、精确率、灵敏度、特异度 |
-| 模型对比 | LR、RF、MLP、SVM、XGBoost，在全部候选变量上用同一套切分（`painmodel/models.py`、`scripts/run_compare.py`） |
 
 ## 3. 安装
 
