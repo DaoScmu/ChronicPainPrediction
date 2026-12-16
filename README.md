@@ -1,5 +1,7 @@
 # Chronic Post-Surgical Pain (CPSP) Prediction
 
+English | [简体中文](README.zh-CN.md)
+
 Reference implementation of a CPSP modelling pipeline: SHAP-based feature
 selection, hyper-parameter tuning, a calibrated XGBoost classifier, and
 cross-validated evaluation at a fixed specificity operating point.
