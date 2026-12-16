@@ -1,7 +1,8 @@
 """SHAP-based feature ranking.
 
-Features are ranked by the mean absolute SHAP value accumulated over
-cross-validation folds, so the selection is not driven by a single split.
+A reference XGBoost model is fitted on all candidate predictors inside each
+cross-validation fold; the absolute SHAP values are accumulated across folds
+into one ranking, so the selection is not driven by a single split.
 """
 
 from __future__ import annotations
