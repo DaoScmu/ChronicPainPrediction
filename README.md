@@ -40,8 +40,8 @@ any real data are available.
 | Stage | Implementation |
 |---|---|
 | Candidate predictors | 61 perioperative variables (preoperative, intraoperative, POD1) — `painmodel/columns.txt` |
-| Feature selection | Reference XGBoost fitted on all 61 candidates per fold's training part; \|SHAP\| summed per variable and accumulated across folds into one ranking; top 20 taken once (`painmodel/features.py`) |
 | Model comparison | LR, RF, MLP, SVM and XGBoost on identical splits over all candidate predictors (`painmodel/models.py`, `scripts/run_compare.py`) |
+| Feature selection | TreeSHAP from a reference XGBoost fitted on all 61 candidates per fold's training part; \|SHAP\| summed per variable and accumulated across folds into one ranking; top 20 taken once (`painmodel/features.py`) |
 | Classifier (on the shortlist) | XGBoost, `learning_rate=0.01`, `max_depth=3`, `subsample=0.5`, `gamma=1`, `alpha=1`, `n_estimators=500`, `random_state=42` |
 | Hyper-parameter tuning | Inner grid search per outer fold over conventional ranges — `painmodel/config.py::PARAM_GRID`, applied by `painmodel/models.py::make_search` |
 | Probability calibration | `CalibratedClassifierCV(cv="prefit")`, Platt scaling by default, isotonic optional |
